@@ -126,4 +126,29 @@ class MapEngineControllerTest {
             }
         }
     }
+
+    @Test
+    fun mapLibreLogClampEnforcesReleaseErrorFloorAndDropsRawUrls() {
+        val captured = mutableListOf<Triple<Int, Int, Int>>()
+        MapLibreLogClamp.configure(MapLibreLogProfile.RELEASE) { sev, cat, status ->
+            captured.add(Triple(sev, cat, status))
+        }
+        MapLibreLogClamp.dispatch(
+            MapLibreLogClamp.SEVERITY_INFO,
+            "Loading tile https://tiles.example/14/8801/5374.pbf",
+        )
+        MapLibreLogClamp.dispatch(
+            MapLibreLogClamp.SEVERITY_WARN,
+            "Slow tile 14/8801/5374",
+        )
+        assertTrue(captured.isEmpty())
+
+        MapLibreLogClamp.dispatch(
+            MapLibreLogClamp.SEVERITY_ERROR,
+            "Failed to fetch tile https://tiles.example/14/8801/5374.pbf",
+            404,
+        )
+        assertEquals(1, captured.size)
+        assertEquals(Triple(MapLibreLogClamp.SEVERITY_ERROR, MapLibreLogClamp.CATEGORY_TILE, 404), captured[0])
+    }
 }

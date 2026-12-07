@@ -34,7 +34,31 @@ typedef struct tv_fog_gl_lifecycle_stats_t {
     uint32_t mask_height;
 } tv_fog_gl_lifecycle_stats_t;
 
+typedef struct tv_fog_gl_diag_record_t {
+    uint32_t struct_size;
+    uint32_t event_id;
+    uint32_t gl_error_code;
+    uint32_t slot_index;
+    uint32_t dropped_stale_frames;
+    uint32_t reserved;
+    uint64_t frame_us;
+    uint64_t generation_id;
+} tv_fog_gl_diag_record_t;
+
+typedef struct tv_fog_gl_diag_stats_t {
+    uint64_t gl_error_count;
+    uint64_t last_frame_us;
+    uint32_t last_gl_error_code;
+    uint32_t last_slot_index;
+    uint32_t last_dropped_stale_frames;
+    uint32_t reserved;
+} tv_fog_gl_diag_stats_t;
+
+typedef void (*tv_fog_gl_log_sink_fn)(const tv_fog_gl_diag_record_t* record, void* ctx);
+
 uint32_t tv_fog_gl_adapter_abi_version(void);
+uint32_t tv_fog_gl_register_log_sink(tv_fog_gl_log_sink_fn fn, void* ctx);
+void tv_fog_gl_get_diag_stats(void* state_handle, tv_fog_gl_diag_stats_t* out_stats);
 void* tv_fog_gl_state_create(void);
 void tv_fog_gl_state_destroy(void* state_handle);
 uint32_t tv_fog_gl_upload_geometry(void* state_handle, const tv_fog_gl_geometry_view_t* geom);
@@ -77,6 +101,29 @@ void tv_fog_gl_get_stats(void* state_handle, tv_fog_gl_lifecycle_stats_t* out_st
 
 int main() {
     REQUIRE(tv_fog_gl_adapter_abi_version() == 1u, "GL adapter ABI version mismatch");
+
+    struct DiagCapture {
+        uint32_t count{0u};
+        uint32_t style_reloads{0u};
+        uint32_t context_losses{0u};
+        uint32_t last_slot{0u};
+        uint32_t last_stale{0u};
+    } diag_cap;
+    auto diag_sink = [](const tv_fog_gl_diag_record_t* rec, void* ctx) {
+        if (rec == nullptr || ctx == nullptr || rec->struct_size != sizeof(tv_fog_gl_diag_record_t)) {
+            return;
+        }
+        auto* c = static_cast<DiagCapture*>(ctx);
+        ++c->count;
+        if (rec->event_id == 3u) ++c->style_reloads;
+        if (rec->event_id == 2u) ++c->context_losses;
+        c->last_slot = rec->slot_index;
+        c->last_stale = rec->dropped_stale_frames;
+    };
+    auto dummy_diag = [](const tv_fog_gl_diag_record_t*, void*) {};
+    REQUIRE(tv_fog_gl_register_log_sink(nullptr, nullptr) == 0u, "null GL diag sink rejected");
+    REQUIRE(tv_fog_gl_register_log_sink(diag_sink, &diag_cap) == 1u, "first GL diag sink succeeds");
+    REQUIRE(tv_fog_gl_register_log_sink(dummy_diag, nullptr) == 0u, "second GL diag sink rejected");
 
     // 1. Regression test for MapLibre world-space scaling [0, 512 * 2^zoom] at z14.
     const double zoom = 14.0;
@@ -123,6 +170,8 @@ int main() {
     v1.culled_cell_count = 1u;
     v1.lod_mode = 1u;
     v1.dirty = 1u;
+    v1.slot_index = 2u;
+    v1.stale_discarded_count = 3u;
     REQUIRE(tv_fog_gl_upload_geometry(state, &v1) == 1u, "upload v1 failed");
 
     // First frame runs Pass 1.
@@ -206,6 +255,13 @@ int main() {
     // report fake GPU execution success.
     REQUIRE(tv_fog_gl_render_offscreen_pass1(state, 1080u, 1080u, 52.500, 52.530, 13.330, 13.390) == 0u,
             "Offscreen Pass 1 must honestly return 0 when no Android EGL/GLES context is available");
+
+    tv_fog_gl_diag_stats_t diag_stats{};
+    tv_fog_gl_get_diag_stats(state, &diag_stats);
+    REQUIRE(diag_stats.last_slot_index == 2u && diag_stats.last_dropped_stale_frames == 3u,
+            "GL numeric diag stats mismatch");
+    REQUIRE(diag_cap.count >= 8u && diag_cap.style_reloads == 1u && diag_cap.context_losses == 1u,
+            "GL numeric POD sink did not capture expected lifecycle events");
 
     tv_fog_gl_state_destroy(state);
     std::printf("mapfog_gl_adapter regression test: PASS (renders=%llu, skips=%llu)\n",

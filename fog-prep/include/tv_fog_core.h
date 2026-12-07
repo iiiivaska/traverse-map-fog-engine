@@ -168,6 +168,143 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_prepare_sync(
     tv_fog_geometry_t* out_geom
 );
 
+/* -------------------------------------------------------------------------- */
+/* Zero-Coupling Typed C11 Log Contract & MapLibre Clamp (ADR-006)            */
+/* -------------------------------------------------------------------------- */
+
+#define TV_FOG_LOG_ABI_VERSION 1u
+#define TV_FOG_LOG_DICT_VERSION 1u
+#define TV_FOG_LOG_MAX_KV 6u
+
+typedef enum tv_fog_log_level_t {
+    TV_FOG_LOG_TRACE = 0,
+    TV_FOG_LOG_DEBUG = 1,
+    TV_FOG_LOG_INFO = 2,
+    TV_FOG_LOG_WARN = 3,
+    TV_FOG_LOG_ERROR = 4,
+    TV_FOG_LOG_FATAL = 5,
+    TV_FOG_LOG_OFF = 6
+} tv_fog_log_level_t;
+
+typedef enum tv_fog_log_kv_type_t {
+    TV_FOG_KV_NONE = 0,
+    TV_FOG_KV_I64 = 1,
+    TV_FOG_KV_U64 = 2,
+    TV_FOG_KV_F64 = 3,
+    TV_FOG_KV_BOOL = 4,
+    TV_FOG_KV_ENUM_U32 = 5
+} tv_fog_log_kv_type_t;
+
+typedef enum tv_fog_log_sensitivity_t {
+    TV_FOG_SENS_NONE = 0,
+    TV_FOG_SENS_GEO = 1,
+    TV_FOG_SENS_PHI = 2,
+    TV_FOG_SENS_PATH = 3
+} tv_fog_log_sensitivity_t;
+
+typedef enum tv_fog_log_profile_t {
+    TV_FOG_PROFILE_RELEASE = 0,
+    TV_FOG_PROFILE_BETA_DIAGNOSTIC = 1,
+    TV_FOG_PROFILE_DEBUG = 2
+} tv_fog_log_profile_t;
+
+typedef enum tv_fog_log_channel_t {
+    TV_FOG_LOG_CH_PREP = 0,
+    TV_FOG_LOG_CH_METAL = 1,
+    TV_FOG_LOG_CH_GLES = 2,
+    TV_FOG_LOG_CH_MAPLIBRE = 3,
+    TV_FOG_LOG_CH_COUNT = 4
+} tv_fog_log_channel_t;
+
+typedef enum tv_fog_log_event_t {
+    TV_FOG_EV_UNKNOWN = 0,
+    TV_FOG_EV_PREP_CREATE = 1,
+    TV_FOG_EV_PREP_DESTROY = 2,
+    TV_FOG_EV_DATASET_CELLS = 3,
+    TV_FOG_EV_DATASET_CORRIDORS = 4,
+    TV_FOG_EV_PREP_FRAME = 5,
+    TV_FOG_EV_PREP_STALE_DROP = 6,
+    TV_FOG_EV_METAL_FRAME = 10,
+    TV_FOG_EV_METAL_ERR = 11,
+    TV_FOG_EV_GLES_FRAME = 20,
+    TV_FOG_EV_GLES_ERR = 21,
+    TV_FOG_EV_GLES_CONTEXT_LOST = 22,
+    TV_FOG_EV_GLES_STYLE_RELOAD = 23,
+    TV_FOG_EV_MAPLIBRE_LOG = 30,
+    TV_FOG_EV_MAPLIBRE_TILE_ERR = 31,
+    TV_FOG_EV_MAPLIBRE_STYLE_ERR = 32,
+    TV_FOG_EV_MAPLIBRE_GL_ERR = 33
+} tv_fog_log_event_t;
+
+typedef enum tv_fog_log_key_t {
+    TV_FOG_KEY_NONE = 0,
+    TV_FOG_KEY_CELL_COUNT = 1,
+    TV_FOG_KEY_BUCKET_COUNT = 2,
+    TV_FOG_KEY_CAPSULE_COUNT = 3,
+    TV_FOG_KEY_PREP_US = 4,
+    TV_FOG_KEY_LOD_MODE = 5,
+    TV_FOG_KEY_SLOT_INDEX = 6,
+    TV_FOG_KEY_STALE_DROPS = 7,
+    TV_FOG_KEY_GL_ERROR = 8,
+    TV_FOG_KEY_FRAME_US = 9,
+    TV_FOG_KEY_MAPLIBRE_CAT = 10,
+    TV_FOG_KEY_ZOOM = 11,
+    TV_FOG_KEY_ANCHOR_X = 12
+} tv_fog_log_key_t;
+
+typedef struct tv_fog_log_kv_t {
+    uint16_t key_id;
+    uint8_t type;
+    uint8_t sensitivity;
+    uint32_t reserved;
+    union {
+        int64_t i64;
+        uint64_t u64;
+        double f64;
+    } value;
+} tv_fog_log_kv_t;
+
+typedef struct tv_fog_log_record_t {
+    uint32_t struct_size;
+    uint16_t abi_version;
+    uint16_t dict_version;
+    uint16_t channel_id;
+    uint16_t event_id;
+    uint8_t level;
+    uint8_t kv_count;
+    uint16_t reserved;
+    int32_t status_code;
+    uint32_t tid_hash;
+    uint64_t mono_ns;
+    tv_fog_log_kv_t kvs[TV_FOG_LOG_MAX_KV];
+} tv_fog_log_record_t;
+
+#ifdef __cplusplus
+static_assert(sizeof(tv_fog_log_kv_t) == 16u, "tv_fog_log_kv_t ABI layout must stay 16 bytes");
+static_assert(sizeof(tv_fog_log_record_t) == 128u, "tv_fog_log_record_t ABI layout must stay 128 bytes");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(tv_fog_log_kv_t) == 16u, "tv_fog_log_kv_t ABI layout must stay 16 bytes");
+_Static_assert(sizeof(tv_fog_log_record_t) == 128u, "tv_fog_log_record_t ABI layout must stay 128 bytes");
+#endif
+
+typedef void (*tv_fog_log_sink_fn)(const tv_fog_log_record_t* record, void* ctx);
+
+/* INVARIANT (ADR-006 §3.1): register immutable process-lifetime sink strictly before creating any fog-prep handle. */
+TV_FOG_API tv_fog_status_t tv_fog_log_register_sink(tv_fog_log_sink_fn fn, void* ctx);
+TV_FOG_API void tv_fog_log_set_channel_level(uint16_t channel_id, tv_fog_log_level_t min_level);
+TV_FOG_API tv_fog_log_level_t tv_fog_log_get_channel_level(uint16_t channel_id);
+/* INVARIANT (ADR-006 §3.3): Release profile hard-clamps sdk.fog.maplibre threshold to >= ERROR. */
+TV_FOG_API void tv_fog_log_set_runtime_profile(tv_fog_log_profile_t profile);
+TV_FOG_API void tv_fog_maplibre_ingest_event(
+    tv_fog_log_level_t severity,
+    uint32_t category_code,
+    int32_t status_code
+);
+TV_FOG_API const char* tv_fog_log_event_name(uint16_t event_id);
+TV_FOG_API const char* tv_fog_log_channel_name(uint16_t channel_id);
+TV_FOG_API const char* tv_fog_log_key_name(uint16_t key_id);
+TV_FOG_API uint16_t tv_fog_log_dict_version(void);
+
 #ifdef __cplusplus
 }
 #endif

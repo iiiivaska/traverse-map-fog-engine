@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Added autonomous zero-coupling C11 typed log sink in `fog-prep` (`tv_fog_log_register_sink`, `tv_fog_log_set_channel_level`, `tv_fog_log_get_channel_level`, `tv_fog_log_event_name`, `tv_fog_log_channel_name`, `tv_fog_log_key_name`, `tv_fog_log_dict_version`) with fixed `128 B` POD `tv_fog_log_record_t` records, numeric `sdk.fog.*` channels, and mandatory per-field `sensitivity = NONE|GEO|PHI|PATH` (`ADR-006`).
+- Added `MapLibre` Release `ERROR` hard clamp (`tv_fog_log_set_runtime_profile`, `tv_fog_maplibre_ingest_event`, plus iOS and Android `MapLibreLogClamp`), discarding raw tile URLs, `z/x/y` coordinates, and free-form text.
+- Added isolated Android GLES (`libtraverse_mapfog_gl.so`) numeric-only `40 B` POD diagnostics bridge (`tv_fog_gl_register_log_sink`, `tv_fog_gl_get_diag_stats`) with zero C++ strings and zero heap allocations on the 60fps GL thread.
+
 ## 0.1.0 — Walking Skeleton (`B1-split`)
 
 - Implemented worker-thread double-buffered C++20/C11 `fog-prep` (`tv_fog_prep_*`): spatial parent-bucket (`Res 6/7`) culling, simplified `40–60 m` corridor capsules, zoom LOD (`z0–z9` clusters vs `z10+` detail), camera-anchor-relative `float32` packing, generation-tagged stale-frame discard, explicit refcount ownership, `40K/500K` `T-4` stress benchmark (`p95 <= 8.0 ms`), and 500-iteration concurrent race test.

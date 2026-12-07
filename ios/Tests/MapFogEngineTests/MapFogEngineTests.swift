@@ -347,4 +347,30 @@ final class MapFogEngineTests: XCTestCase {
         XCTAssertFalse(driver.prepareFrame(projectionMatrix: proj0, zoomLevel: 14.0, viewportPixels: (1000, 2000)))
         driver.willDetachFromMap()
     }
+
+    func testMapLibreLogClampDiscardsUrlsAndClampsReleaseToError() {
+        XCTAssertEqual(
+            MapLibreLogClamp.classifyCategory(rawMessage: "Failed to load tile https://tiles.example/14/8801/5374.pbf"),
+            1
+        )
+        XCTAssertEqual(
+            MapLibreLogClamp.classifyCategory(rawMessage: "Style glyph range missing"),
+            2
+        )
+        XCTAssertEqual(
+            MapLibreLogClamp.classifyCategory(rawMessage: "Metal shader error"),
+            3
+        )
+        MapLibreLogClamp.configure(profile: .release)
+        MapLibreLogClamp.ingestMapLibreLog(
+            severity: .warning,
+            rawMessage: "tile 14/8801/5374 lat=52.515 lon=13.360",
+            statusCode: 404
+        )
+        MapLibreLogClamp.ingestMapLibreLog(
+            severity: .error,
+            rawMessage: "tile 14/8801/5374 failed",
+            statusCode: 500
+        )
+    }
 }

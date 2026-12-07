@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(TraVerseFogPrep
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Autonomous C++20/C11 worker-thread viewport culling and LOD module for map-fog-engine"
     LANGUAGES C CXX
 )
@@ -17,11 +17,14 @@ endif()
 
 add_library(traverse_fog_prep_obj OBJECT
     src/fog_core.cpp
+    src/fog_log.cpp
 )
 
-target_include_directories(traverse_fog_prep_obj
+        target_include_directories(traverse_fog_prep_obj
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
 target_link_libraries(traverse_fog_prep_obj PRIVATE Threads::Threads)
@@ -104,5 +107,24 @@ if(NOT TRAVERSE_UNIFIED_BUILD)
         target_link_libraries(fog_prep_stress_test PRIVATE traverse_fog_prep Threads::Threads)
         target_compile_features(fog_prep_stress_test PRIVATE cxx_std_20)
         add_test(NAME fog_prep_stress_test COMMAND fog_prep_stress_test)
+
+        add_executable(test_fog_log
+            tests/test_fog_log.cpp
+        )
+        target_link_libraries(test_fog_log PRIVATE traverse_fog_prep Threads::Threads)
+        target_compile_features(test_fog_log PRIVATE cxx_std_20)
+        add_test(NAME test_fog_log COMMAND test_fog_log)
+
+        add_executable(test_fog_log_macro
+            tests/test_fog_log_macro.cpp
+            $<TARGET_OBJECTS:traverse_fog_prep_obj>
+        )
+        target_include_directories(test_fog_log_macro PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        )
+        target_link_libraries(test_fog_log_macro PRIVATE Threads::Threads)
+        target_compile_features(test_fog_log_macro PRIVATE cxx_std_20)
+        add_test(NAME test_fog_log_macro COMMAND test_fog_log_macro)
     endif()
 endif()

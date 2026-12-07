@@ -16,7 +16,6 @@
 #if defined(__ANDROID__)
 #  include <EGL/egl.h>
 #  include <GLES3/gl3.h>
-#  include <android/log.h>
 #  include <jni.h>
 #  if __has_include(<mln/style/layers/custom_layer_host.hpp>)
 #    include <mln/style/layers/custom_layer_host.hpp>
@@ -69,6 +68,39 @@ typedef struct tv_fog_gl_lifecycle_stats_t {
     uint32_t mask_height;
 } tv_fog_gl_lifecycle_stats_t;
 
+typedef enum tv_fog_gl_diag_event_t {
+    TV_FOG_GL_EV_NONE = 0,
+    TV_FOG_GL_EV_INITIALIZE = 1,
+    TV_FOG_GL_EV_CONTEXT_LOST = 2,
+    TV_FOG_GL_EV_STYLE_RELOAD = 3,
+    TV_FOG_GL_EV_DEINITIALIZE = 4,
+    TV_FOG_GL_EV_FRAME_PASS = 5,
+    TV_FOG_GL_EV_GL_ERROR = 6
+} tv_fog_gl_diag_event_t;
+
+// INVARIANT (ADR-006 §3.2): strictly numeric POD across libtraverse_mapfog_gl.so (0 strings, 0 heap allocs).
+typedef struct tv_fog_gl_diag_record_t {
+    uint32_t struct_size;
+    uint32_t event_id;
+    uint32_t gl_error_code;
+    uint32_t slot_index;
+    uint32_t dropped_stale_frames;
+    uint32_t reserved;
+    uint64_t frame_us;
+    uint64_t generation_id;
+} tv_fog_gl_diag_record_t;
+
+typedef struct tv_fog_gl_diag_stats_t {
+    uint64_t gl_error_count;
+    uint64_t last_frame_us;
+    uint32_t last_gl_error_code;
+    uint32_t last_slot_index;
+    uint32_t last_dropped_stale_frames;
+    uint32_t reserved;
+} tv_fog_gl_diag_stats_t;
+
+typedef void (*tv_fog_gl_log_sink_fn)(const tv_fog_gl_diag_record_t* record, void* ctx);
+
 static_assert(std::is_standard_layout_v<tv_fog_gl_geometry_view_t>,
               "POD layout required across .so boundary");
 static_assert(std::is_trivially_copyable_v<tv_fog_gl_geometry_view_t>,
@@ -77,6 +109,11 @@ static_assert(std::is_standard_layout_v<tv_fog_gl_style_t>,
               "Style POD layout required across .so boundary");
 static_assert(std::is_trivially_copyable_v<tv_fog_gl_style_t>,
               "Style POD must be trivially copyable");
+static_assert(sizeof(tv_fog_gl_diag_record_t) == 40u,
+              "tv_fog_gl_diag_record_t POD size must remain 40 bytes");
+static_assert(std::is_standard_layout_v<tv_fog_gl_diag_record_t> &&
+                  std::is_trivially_copyable_v<tv_fog_gl_diag_record_t>,
+              "tv_fog_gl_diag_record_t must stay flat trivially-copyable POD");
 
 } // extern "C"
 
@@ -84,6 +121,37 @@ namespace traverse::fog::gl {
 
 constexpr uint32_t kCellFloatStride = 3u;
 constexpr uint32_t kCapsuleFloatStride = 5u;
+
+// One-time immutable numeric diagnostic sink (0 strings, 0 allocations on 60fps GL thread).
+inline std::atomic<uint8_t> g_gl_sink_state{0u};
+inline tv_fog_gl_log_sink_fn g_gl_sink_fn = nullptr;
+inline void* g_gl_sink_ctx = nullptr;
+
+inline void emit_gl_diag(
+    tv_fog_gl_diag_event_t ev,
+    uint32_t gl_error_code,
+    uint64_t frame_us,
+    uint32_t slot_index,
+    uint32_t dropped_stale_frames,
+    uint64_t generation_id
+) noexcept {
+    if (g_gl_sink_state.load(std::memory_order_acquire) != 2u) {
+        return;
+    }
+    const tv_fog_gl_log_sink_fn fn = g_gl_sink_fn;
+    if (fn == nullptr) {
+        return;
+    }
+    tv_fog_gl_diag_record_t rec{};
+    rec.struct_size = static_cast<uint32_t>(sizeof(tv_fog_gl_diag_record_t));
+    rec.event_id = static_cast<uint32_t>(ev);
+    rec.gl_error_code = gl_error_code;
+    rec.slot_index = slot_index;
+    rec.dropped_stale_frames = dropped_stale_frames;
+    rec.frame_us = frame_us;
+    rec.generation_id = generation_id;
+    fn(&rec, g_gl_sink_ctx);
+}
 
 struct GeometrySnapshot {
     uint64_t generation_id{0u};
@@ -94,6 +162,8 @@ struct GeometrySnapshot {
     uint32_t culled_cell_count{0u};
     uint32_t culled_capsule_count{0u};
     uint32_t lod_mode{1u};
+    uint32_t slot_index{0u};
+    uint32_t stale_discarded_count{0u};
     bool dirty{true};
     std::vector<float> cells_xyr;
     std::vector<float> capsules;
@@ -203,6 +273,11 @@ struct FogSharedState {
     uint64_t context_lost_count{0u};
     uint64_t style_reload_count{0u};
     uint64_t deinitialize_count{0u};
+    uint64_t gl_error_count{0u};
+    uint64_t last_frame_us{0u};
+    uint32_t last_gl_error_code{0u};
+    uint32_t last_slot_index{0u};
+    uint32_t last_dropped_stale_frames{0u};
 
     bool upload_pod_geometry(const tv_fog_gl_geometry_view_t& view) noexcept {
         try {
@@ -243,7 +318,11 @@ struct FogSharedState {
             dst.culled_cell_count = view.culled_cell_count;
             dst.culled_capsule_count = view.culled_capsule_count;
             dst.lod_mode = view.lod_mode;
+            dst.slot_index = view.slot_index;
+            dst.stale_discarded_count = view.stale_discarded_count;
             dst.dirty = (view.dirty != 0u);
+            last_slot_index = view.slot_index;
+            last_dropped_stale_frames = view.stale_discarded_count;
 
             active_read_index = write_idx;
             has_geometry = true;
@@ -267,20 +346,38 @@ struct FogSharedState {
     }
 
     void notify_style_reload() noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        ++style_reload_count;
-        force_pass1_redraw = true;
-        has_rendered_mvp = false;
+        uint64_t gen = 0u;
+        uint32_t slot = 0u;
+        uint32_t stale = 0u;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            ++style_reload_count;
+            force_pass1_redraw = true;
+            has_rendered_mvp = false;
+            gen = last_rendered_generation;
+            slot = last_slot_index;
+            stale = last_dropped_stale_frames;
+        }
+        emit_gl_diag(TV_FOG_GL_EV_STYLE_RELOAD, 0u, 0u, slot, stale, gen);
     }
 
     void notify_surface_recreate() noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        ++context_lost_count;
-        resources_initialized = false;
-        force_pass1_redraw = true;
-        has_rendered_mvp = false;
-        mask_width = 0u;
-        mask_height = 0u;
+        uint64_t gen = 0u;
+        uint32_t slot = 0u;
+        uint32_t stale = 0u;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            ++context_lost_count;
+            resources_initialized = false;
+            force_pass1_redraw = true;
+            has_rendered_mvp = false;
+            mask_width = 0u;
+            mask_height = 0u;
+            gen = last_rendered_generation;
+            slot = last_slot_index;
+            stale = last_dropped_stale_frames;
+        }
+        emit_gl_diag(TV_FOG_GL_EV_CONTEXT_LOST, 0u, 0u, slot, stale, gen);
     }
 
     // Evaluates whether Pass 1 needs to re-render half-res GL_R8 FBO, accounting for
@@ -327,6 +424,10 @@ struct FogSharedState {
             has_rendered_mvp = true;
         }
         ++pass1_render_count;
+        const uint64_t gen = has_geometry ? snap.generation_id : 0u;
+        const uint32_t slot = has_geometry ? snap.slot_index : 0u;
+        const uint32_t stale = has_geometry ? snap.stale_discarded_count : 0u;
+        emit_gl_diag(TV_FOG_GL_EV_FRAME_PASS, 0u, 0u, slot, stale, gen);
         return true;
     }
 
@@ -342,6 +443,38 @@ struct FogSharedState {
             mask_width,
             mask_height
         };
+    }
+
+    tv_fog_gl_diag_stats_t snapshot_diag_stats() noexcept {
+        std::lock_guard<std::mutex> lock(mutex);
+        return tv_fog_gl_diag_stats_t{
+            gl_error_count,
+            last_frame_us,
+            last_gl_error_code,
+            last_slot_index,
+            last_dropped_stale_frames,
+            0u
+        };
+    }
+
+    void record_gl_metrics(uint64_t frame_us, uint32_t gl_err, uint32_t slot, uint32_t stale, uint64_t gen) noexcept {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            last_frame_us = frame_us;
+            last_slot_index = slot;
+            last_dropped_stale_frames = stale;
+            if (gl_err != 0u) {
+                ++gl_error_count;
+                last_gl_error_code = gl_err;
+            }
+        }
+        emit_gl_diag(
+            gl_err != 0u ? TV_FOG_GL_EV_GL_ERROR : TV_FOG_GL_EV_FRAME_PASS,
+            gl_err,
+            frame_us,
+            slot,
+            stale,
+            gen);
     }
 };
 
@@ -401,14 +534,19 @@ public:
 
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
-        drain_gl_errors();
+        const uint32_t init_err = drain_gl_errors();
 
         if (state_) {
             std::lock_guard<std::mutex> lock(state_->mutex);
             state_->resources_initialized = true;
             state_->force_pass1_redraw = true;
             ++state_->initialize_count;
+            if (init_err != 0u) {
+                ++state_->gl_error_count;
+                state_->last_gl_error_code = init_err;
+            }
         }
+        emit_gl_diag(TV_FOG_GL_EV_INITIALIZE, init_err, 0u, 0u, 0u, 0u);
     }
 
     void context_lost() noexcept {
@@ -440,6 +578,7 @@ public:
             state_->has_rendered_mvp = false;
             ++state_->deinitialize_count;
         }
+        emit_gl_diag(TV_FOG_GL_EV_DEINITIALIZE, 0u, 0u, 0u, 0u, 0u);
     }
 
     void render_passes(
@@ -451,6 +590,7 @@ public:
         if (!state_ || pass2_program_ == 0 || cell_program_ == 0 || capsule_program_ == 0) {
             return;
         }
+        const auto frame_t0 = std::chrono::steady_clock::now();
 
         tv_fog_gl_style_t style_copy{};
         GeometrySnapshot geom_copy{};
@@ -623,7 +763,17 @@ public:
         }
 
         // Drain GL errors so no stale error leaks into MapLibre (#5114).
-        drain_gl_errors();
+        const uint32_t gl_err = drain_gl_errors();
+        const uint64_t frame_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - frame_t0)
+                .count());
+        state_->record_gl_metrics(
+            frame_us,
+            gl_err,
+            geom_copy.slot_index,
+            geom_copy.stale_discarded_count,
+            geom_copy.generation_id);
     }
 
     bool execute_offscreen_pass1_only(
@@ -727,8 +877,14 @@ private:
         fbo_h_ = 0;
     }
 
-    static void drain_gl_errors() noexcept {
-        while (glGetError() != GL_NO_ERROR) {}
+    static uint32_t drain_gl_errors() noexcept {
+        uint32_t first_err = 0u;
+        for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
+            if (first_err == 0u) {
+                first_err = static_cast<uint32_t>(err);
+            }
+        }
+        return first_err;
     }
 
     std::shared_ptr<FogSharedState> state_;
@@ -1029,6 +1185,33 @@ void tv_fog_gl_get_stats(void* state_handle, tv_fog_gl_lifecycle_stats_t* out_st
     auto* ptr = static_cast<std::shared_ptr<traverse::fog::gl::FogSharedState>*>(state_handle);
     if (*ptr) {
         *out_stats = (*ptr)->snapshot_stats();
+    }
+}
+
+__attribute__((visibility("default")))
+uint32_t tv_fog_gl_register_log_sink(tv_fog_gl_log_sink_fn fn, void* ctx) {
+    if (fn == nullptr) {
+        return 0u;
+    }
+    uint8_t expected = 0u;
+    if (!traverse::fog::gl::g_gl_sink_state.compare_exchange_strong(
+            expected, 1u, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return 0u;
+    }
+    traverse::fog::gl::g_gl_sink_fn = fn;
+    traverse::fog::gl::g_gl_sink_ctx = ctx;
+    traverse::fog::gl::g_gl_sink_state.store(2u, std::memory_order_release);
+    return 1u;
+}
+
+__attribute__((visibility("default")))
+void tv_fog_gl_get_diag_stats(void* state_handle, tv_fog_gl_diag_stats_t* out_stats) {
+    if (state_handle == nullptr || out_stats == nullptr) {
+        return;
+    }
+    auto* ptr = static_cast<std::shared_ptr<traverse::fog::gl::FogSharedState>*>(state_handle);
+    if (*ptr) {
+        *out_stats = (*ptr)->snapshot_diag_stats();
     }
 }
 

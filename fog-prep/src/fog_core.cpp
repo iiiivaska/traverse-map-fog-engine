@@ -1,3 +1,4 @@
+#include "fog_log_internal.hpp"
 #include "tv_fog_core.h"
 
 #include <algorithm>
@@ -869,6 +870,12 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_create(tv_fog_prep_t** out_handle) {
     *out_handle = nullptr;
     try {
         *out_handle = new tv_fog_prep_t();
+        traverse::fog::detail::log_mark_handle_created();
+        TV_FOG_LOG_EMIT(
+            TV_FOG_LOG_CH_PREP,
+            TV_FOG_LOG_INFO,
+            TV_FOG_EV_PREP_CREATE,
+            static_cast<int32_t>(TV_FOG_OK));
         return TV_FOG_OK;
     } catch (const std::bad_alloc&) {
         return TV_FOG_ERR_OUT_OF_MEMORY;
@@ -883,6 +890,11 @@ TV_FOG_API void tv_fog_prep_destroy(tv_fog_prep_t* handle) {
     }
     try {
         delete handle;
+        TV_FOG_LOG_EMIT(
+            TV_FOG_LOG_CH_PREP,
+            TV_FOG_LOG_INFO,
+            TV_FOG_EV_PREP_DESTROY,
+            static_cast<int32_t>(TV_FOG_OK));
     } catch (...) {
         // Never allow C++ exceptions to cross the C11 ABI boundary.
     }
@@ -898,6 +910,8 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_set_explored_cells(
     }
     try {
         auto cell_index = traverse::fog::detail::build_cell_index(cells, count);
+        const size_t built_cells = cell_index->cells.size();
+        const size_t built_buckets = cell_index->buckets.size();
         {
             std::lock_guard<std::mutex> lock(handle->mutex);
             auto next = std::make_shared<traverse::fog::detail::PreparedDataset>();
@@ -906,6 +920,13 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_set_explored_cells(
             next->data_version = handle->dataset->data_version + 1u;
             handle->dataset = std::move(next);
         }
+        TV_FOG_LOG_EMIT(
+            TV_FOG_LOG_CH_PREP,
+            TV_FOG_LOG_DEBUG,
+            TV_FOG_EV_DATASET_CELLS,
+            static_cast<int32_t>(TV_FOG_OK),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_CELL_COUNT, built_cells),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_BUCKET_COUNT, built_buckets));
         return TV_FOG_OK;
     } catch (const std::bad_alloc&) {
         return TV_FOG_ERR_OUT_OF_MEMORY;
@@ -924,6 +945,8 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_set_corridors(
     }
     try {
         auto corridor_index = traverse::fog::detail::build_corridor_index(points, count);
+        const size_t built_capsules = corridor_index->capsules.size();
+        const size_t built_buckets = corridor_index->buckets.size();
         {
             std::lock_guard<std::mutex> lock(handle->mutex);
             auto next = std::make_shared<traverse::fog::detail::PreparedDataset>();
@@ -932,6 +955,13 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_set_corridors(
             next->data_version = handle->dataset->data_version + 1u;
             handle->dataset = std::move(next);
         }
+        TV_FOG_LOG_EMIT(
+            TV_FOG_LOG_CH_PREP,
+            TV_FOG_LOG_DEBUG,
+            TV_FOG_EV_DATASET_CORRIDORS,
+            static_cast<int32_t>(TV_FOG_OK),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_CAPSULE_COUNT, built_capsules),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_BUCKET_COUNT, built_buckets));
         return TV_FOG_OK;
     } catch (const std::bad_alloc&) {
         return TV_FOG_ERR_OUT_OF_MEMORY;
@@ -955,6 +985,13 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_submit_viewport(
                 handle->latest_submitted_generation.load(std::memory_order_relaxed);
             if (viewport->generation_id < prev_gen) {
                 ++handle->stale_discarded_count;
+                const uint32_t drops = handle->stale_discarded_count;
+                TV_FOG_LOG_EMIT(
+                    TV_FOG_LOG_CH_PREP,
+                    TV_FOG_LOG_DEBUG,
+                    TV_FOG_EV_PREP_STALE_DROP,
+                    static_cast<int32_t>(TV_FOG_ERR_STALE_GENERATION),
+                    traverse::fog::detail::kv_u64(TV_FOG_KEY_STALE_DROPS, drops));
                 return TV_FOG_ERR_STALE_GENERATION;
             }
             if (handle->has_pending_job &&
@@ -1137,6 +1174,17 @@ TV_FOG_API tv_fog_status_t tv_fog_prep_prepare_sync(
             *out_geom = handle->slots[slot_idx].meta;
             out_geom->slot_index = slot_idx;
         }
+        TV_FOG_LOG_EMIT(
+            TV_FOG_LOG_CH_PREP,
+            TV_FOG_LOG_DEBUG,
+            TV_FOG_EV_PREP_FRAME,
+            static_cast<int32_t>(TV_FOG_OK),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_CELL_COUNT, out_geom->culled_cell_count),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_CAPSULE_COUNT, out_geom->culled_capsule_count),
+            traverse::fog::detail::kv_u64(TV_FOG_KEY_PREP_US, out_geom->prep_time_us),
+            traverse::fog::detail::kv_enum(TV_FOG_KEY_LOD_MODE, out_geom->lod_mode),
+            traverse::fog::detail::kv_f64(TV_FOG_KEY_ZOOM, out_geom->zoom, TV_FOG_SENS_GEO),
+            traverse::fog::detail::kv_f64(TV_FOG_KEY_ANCHOR_X, out_geom->anchor_mercator_x, TV_FOG_SENS_GEO));
         return TV_FOG_OK;
     } catch (const std::bad_alloc&) {
         return TV_FOG_ERR_OUT_OF_MEMORY;

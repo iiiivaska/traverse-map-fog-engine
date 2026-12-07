@@ -22,10 +22,14 @@ let package = Package(
                 "exports",
                 "tests",
             ],
-            sources: ["src/fog_core.cpp"],
+            sources: [
+                "src/fog_core.cpp",
+                "src/fog_log.cpp",
+            ],
             publicHeadersPath: "include",
             cxxSettings: [
                 .headerSearchPath("include"),
+                .headerSearchPath("src"),
             ]
         ),
         .target(
