@@ -1,0 +1,25 @@
+name: map-fog-engine Standalone CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cmake-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure & Build Standalone
+        run: |
+          cmake -S . -B build -DTRAVERSE_UNIFIED_BUILD=OFF
+          cmake --build build
+      - name: Run Smoke Tests
+        run: ctest --test-dir build --output-on-failure
+
+  swiftpm-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run SwiftPM Tests
+        run: swift test

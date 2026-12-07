@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "sdk": "map-fog-engine",
+  "target_repo": "iiiivaska/traverse-map-fog-engine",
+  "visibility": "public",
+  "license": "Proprietary-Internal-OpenSourceReady",
+  "include": [
+    "README.md",
+    "API.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "publish-manifest.json",
+    "CMakeLists.txt",
+    "Package.swift",
+    "settings.gradle.kts",
+    "fog-prep/",
+    "ios/",
+    "android/",
+    "examples/",
+    "fixtures/",
+    ".github/"
+  ],
+  "required_files": [
+    "README.md",
+    "API.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "fixtures/PROVENANCE.md",
+    "CMakeLists.txt",
+    "Package.swift",
+    "settings.gradle.kts",
+    "fog-prep/CMakeLists.txt",
+    "fog-prep/include/tv_fog_core.h",
+    "fog-prep/src/fog_core.cpp",
+    "ios/Sources/MapFogEngine/Shaders/FogOfWar.metal",
+    "ios/Sources/MapFogEngine/MapFogEngineController.swift",
+    "ios/Sources/MapFogEngine/OffscreenFogSnapshotRenderer.swift",
+    "android/src/main/cpp/CMakeLists.txt",
+    "android/src/main/cpp/fog_gl_shaders.hpp",
+    "android/src/main/cpp/shaders/fog_of_war_gles3.glsl",
+    "android/src/main/cpp/mapfog_gl_adapter.cpp",
+    "android/src/main/kotlin/com/traverse/mapfog/MapEngineController.kt",
+    "android/src/main/kotlin/com/traverse/mapfog/OffscreenFogSnapshotRenderer.kt"
+  ],
+  "synthetic_bboxes": [
+    {
+      "name": "berlin-tiergarten-synthetic",
+      "min_lat": 52.500,
+      "max_lat": 52.530,
+      "min_lon": 13.330,
+      "max_lon": 13.390
+    },
+    {
+      "name": "procedural-null-island-grid",
+      "min_lat": 0.000,
+      "max_lat": 1.000,
+      "min_lon": 0.000,
+      "max_lon": 1.000
+    }
+  ]
+}

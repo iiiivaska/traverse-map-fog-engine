@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic viewport culling test fixture inside allowlisted Berlin Tiergarten test bbox",
+  "pitch_deg": 60.0,
+  "viewport_bbox": {
+    "min_lat": 52.5050,
+    "max_lat": 52.5250,
+    "min_lon": 13.3400,
+    "max_lon": 13.3800
+  },
+  "sample_points": [
+    { "lat": 52.51450, "lon": 13.35010 },
+    { "lat": 52.51700, "lon": 13.36800 }
+  ]
+}
