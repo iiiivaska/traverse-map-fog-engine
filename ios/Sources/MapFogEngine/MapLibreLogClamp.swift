@@ -50,7 +50,7 @@ public enum MapLibreLogClamp {
         case .debug:
             config.loggingLevel = .info
         }
-        config.loggingBlock = { level, _ /* filePath */, _ /* line */, message in
+        config.handler = { level, _ /* filePath */, _ /* line */, message in
             let severity: MapLibreLogSeverity
             switch level {
             case .error, .fault:

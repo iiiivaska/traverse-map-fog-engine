@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(TraVerseMapFogEngine
-    VERSION 0.2.0
+    VERSION 0.2.1
     DESCRIPTION "Autonomous MapLibre + Fog of War rendering SDK (B1-split)"
     LANGUAGES C CXX
 )

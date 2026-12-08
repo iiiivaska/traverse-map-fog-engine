@@ -92,8 +92,8 @@ public final class FogOfWarStyleLayer: MLNCustomStyleLayer {
     }
 
     public override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        let vpWidth = max(1, Int(context.size.width * context.scale))
-        let vpHeight = max(1, Int(context.size.height * context.scale))
+        let vpWidth = max(1, Int(context.size.width * mapView.contentScaleFactor))
+        let vpHeight = max(1, Int(context.size.height * mapView.contentScaleFactor))
         driver.drawMetalFrame(
             projectionMatrix: convertProjectionMatrix(context.projectionMatrix),
             zoomLevel: context.zoomLevel,

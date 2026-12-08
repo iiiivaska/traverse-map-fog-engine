@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed the Android GLES `CustomLayerHost::initialize` implementation and supplied standalone Android Gradle settings in `gradle.properties`.
+- Fixed iOS `FogOfWarStyleLayer` rendering with the Metal R8 fog mask.
+
 ## 0.2.0
 
 - Added autonomous zero-coupling C11 typed log sink in `fog-prep` (`tv_fog_log_register_sink`, `tv_fog_log_set_channel_level`, `tv_fog_log_get_channel_level`, `tv_fog_log_event_name`, `tv_fog_log_channel_name`, `tv_fog_log_key_name`, `tv_fog_log_dict_version`) with fixed `128 B` POD `tv_fog_log_record_t` records, numeric `sdk.fog.*` channels, and mandatory per-field `sensitivity = NONE|GEO|PHI|PATH` (`ADR-006`).

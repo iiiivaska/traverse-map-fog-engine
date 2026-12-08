@@ -1,7 +1,6 @@
 TV_FOG_GL_1 {
   global:
     tv_fog_*;
-    JNI_OnLoad;
     Java_com_traverse_*;
   local:
     *;

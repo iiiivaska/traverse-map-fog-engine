@@ -909,7 +909,7 @@ public:
     explicit FogCustomLayerHost(std::shared_ptr<FogSharedState> state)
         : renderer_(std::move(state)) {}
 
-    void initialize() override {
+    void initialize(const mln::style::CustomLayerInitParameters&) override {
         renderer_.initialize();
     }
 
