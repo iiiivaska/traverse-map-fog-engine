@@ -964,6 +964,7 @@ void tv_fog_gl_state_destroy(void* state_handle) {
     try {
         delete static_cast<std::shared_ptr<traverse::fog::gl::FogSharedState>*>(state_handle);
     } catch (...) {
+        return;
     }
 }
 

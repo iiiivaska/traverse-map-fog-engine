@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 — 2026-12-09
+
+- Added standalone CMake sanitizer toggles (`TV_FOG_ENABLE_ASAN`, `TV_FOG_ENABLE_TSAN`) across `fog-prep`, `examples/demo-app`, and the isolated Android GLES adapter (`libtraverse_mapfog_gl.so`).
+- Achieved clean `.clang-tidy` and ASan/UBSan/LSan/TSan verification across `fog-prep` worker-thread culling/stress suites and host GLES adapter regression tests, stabilizing the Metal / GLES GPU Fog of War `B1-split` pipeline.
+- Promoted the `tv_fog_*` C11 ABI (`TV_FOG_CORE_ABI_VERSION = 1u`), iOS Metal `MapFogEngine`, and Android `MapEngineController` to stable `v1.0.0` for Split-Push release.
+
 ## 0.2.1
 
 - Fixed the Android GLES `CustomLayerHost::initialize` implementation and supplied standalone Android Gradle settings in `gradle.properties`.

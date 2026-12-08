@@ -264,7 +264,26 @@ int main() {
             "GL numeric POD sink did not capture expected lifecycle events");
 
     tv_fog_gl_state_destroy(state);
-    std::printf("mapfog_gl_adapter regression test: PASS (renders=%llu, skips=%llu)\n",
+
+    // 3. Soak test: 1000 lifecycle cycles of create/upload/styleReload/surfaceRecreate/destroy under ASan/LSan.
+    for (uint32_t cycle = 0u; cycle < 1000u; ++cycle) {
+        void* soak_state = tv_fog_gl_state_create();
+        REQUIRE(soak_state != nullptr, "soak tv_fog_gl_state_create failed");
+        tv_fog_gl_geometry_view_t sv = v1;
+        sv.generation_id = static_cast<uint64_t>(cycle) + 100u;
+        sv.data_version = static_cast<uint64_t>(cycle) + 10u;
+        sv.dirty = 1u;
+        REQUIRE(tv_fog_gl_upload_geometry(soak_state, &sv) == 1u, "soak upload failed");
+        tv_fog_gl_notify_style_reload(soak_state);
+        REQUIRE(tv_fog_gl_evaluate_pass1_mvp(soak_state, 1080u, 2400u, mvp0.data()) == 1u,
+                "soak styleReload pass1 failed");
+        tv_fog_gl_notify_surface_recreate(soak_state);
+        REQUIRE(tv_fog_gl_evaluate_pass1_mvp(soak_state, 1080u, 2400u, mvp180.data()) == 1u,
+                "soak surfaceRecreate pass1 failed");
+        tv_fog_gl_state_destroy(soak_state);
+    }
+
+    std::printf("mapfog_gl_adapter regression + 1000-cycle soak test: PASS (renders=%llu, skips=%llu)\n",
                 static_cast<unsigned long long>(stats.pass1_render_count),
                 static_cast<unsigned long long>(stats.pass1_skip_count));
     return EXIT_SUCCESS;

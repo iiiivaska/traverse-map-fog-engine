@@ -14,7 +14,7 @@
         }                                                                    \
     } while (0)
 
-int main() {
+int run_fog_smoke() {
     REQUIRE(tv_fog_abi_version() == TV_FOG_CORE_ABI_VERSION, "ABI version mismatch");
     REQUIRE(tv_fog_h3_pin_major() == 4u, "H3 pin major mismatch");
 
@@ -129,4 +129,13 @@ int main() {
     std::printf("fog-prep standalone smoke: PASS (ABI=%u, H3=%u)\n",
                 tv_fog_abi_version(), tv_fog_h3_pin_major());
     return EXIT_SUCCESS;
+}
+
+int main() {
+    try {
+        return run_fog_smoke();
+    } catch (...) {
+        std::fprintf(stderr, "fog_prep_smoke: uncaught exception\n");
+        return EXIT_FAILURE;
+    }
 }

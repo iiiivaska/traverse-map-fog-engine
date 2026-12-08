@@ -79,7 +79,7 @@ std::vector<tv_fog_corridor_point_t> build_500k_synthetic_points() {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int run_demo(int argc, char** argv) {
     if (tv_fog_abi_version() != TV_FOG_CORE_ABI_VERSION) {
         std::fprintf(stderr, "ABI version mismatch: got %u\n", tv_fog_abi_version());
         return EXIT_FAILURE;
@@ -158,7 +158,18 @@ int main(int argc, char** argv) {
 
     std::sort(samples_ms.begin(), samples_ms.end());
     const double p95_ms = samples_ms[(samples_ms.size() * 95u) / 100u];
-    if (p95_ms > 8.0) {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    const bool under_sanitizer = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    const bool under_sanitizer = true;
+#else
+    const bool under_sanitizer = false;
+#endif
+#else
+    const bool under_sanitizer = false;
+#endif
+    if (!under_sanitizer && p95_ms > 8.0) {
         std::fprintf(stderr, "Demo p95 %.3f ms exceeded 8.0 ms budget\n", p95_ms);
         tv_fog_prep_destroy(live_prep);
         return EXIT_FAILURE;
@@ -257,4 +268,13 @@ int main(int argc, char** argv) {
         live_cell_count
     );
     return EXIT_SUCCESS;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return run_demo(argc, argv);
+    } catch (...) {
+        std::fprintf(stderr, "map_fog_demo: uncaught exception\n");
+        return EXIT_FAILURE;
+    }
 }

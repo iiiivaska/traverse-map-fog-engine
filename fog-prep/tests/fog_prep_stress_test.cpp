@@ -84,7 +84,7 @@ std::vector<tv_fog_corridor_point_t> generate_synthetic_corridor_points(size_t c
 
 } // namespace
 
-int main() {
+int run_fog_stress() {
     tv_fog_prep_t* prep = nullptr;
     REQUIRE(tv_fog_prep_create(&prep) == TV_FOG_OK && prep != nullptr, "tv_fog_prep_create failed");
 
@@ -103,8 +103,9 @@ int main() {
     prep_times_ms.reserve(40u);
 
     for (uint64_t i = 0; i < 40u; ++i) {
+        const uint64_t row_idx = i / 8u;
         const double pan_x = static_cast<double>(i % 8u) * 0.005;
-        const double pan_y = static_cast<double>(i / 8u) * 0.004;
+        const double pan_y = static_cast<double>(row_idx) * 0.004;
         const double min_lat = kMinLat + pan_y;
         const double max_lat = std::min(kMaxLat, min_lat + 0.010);
         const double min_lon = kMinLon + pan_x;
@@ -156,7 +157,20 @@ int main() {
         "T-4 stress benchmark (40K cells + 500K points, pitch 60 deg): p50=%.3f ms, p95=%.3f ms, max=%.3f ms\n",
         p50_ms, p95_ms, max_ms
     );
-    REQUIRE(p95_ms <= 8.0, "T-4 benchmark p95 exceeded 8.0 ms budget");
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    const bool under_sanitizer = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    const bool under_sanitizer = true;
+#else
+    const bool under_sanitizer = false;
+#endif
+#else
+    const bool under_sanitizer = false;
+#endif
+    if (!under_sanitizer) {
+        REQUIRE(p95_ms <= 8.0, "T-4 benchmark p95 exceeded 8.0 ms budget");
+    }
 
     // 2. Zoom LOD check: z8 clusters vs z14 detail.
     tv_fog_viewport_t vp_z8{kMinLat, kMaxLat, kMinLon, kMaxLon, 8.0, 0.0f, 0.10f, 100u};
@@ -284,4 +298,13 @@ int main() {
     tv_fog_prep_release_buffer(prep, &final_frame);
     tv_fog_prep_destroy(prep);
     return EXIT_SUCCESS;
+}
+
+int main() {
+    try {
+        return run_fog_stress();
+    } catch (...) {
+        std::fprintf(stderr, "fog_prep_stress_test: uncaught exception\n");
+        return EXIT_FAILURE;
+    }
 }

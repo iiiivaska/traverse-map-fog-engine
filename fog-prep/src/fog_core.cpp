@@ -56,7 +56,7 @@ uint32_t internal_double_buffer_slots() noexcept {
 }
 
 bool validate_fog_buffer_len(size_t len) noexcept {
-    constexpr size_t kMaxFogBufferBytes = 32u * 1024u * 1024u;
+    constexpr size_t kMaxFogBufferBytes = static_cast<size_t>(32u) * 1024u * 1024u;
     return len > 0u && len <= kMaxFogBufferBytes && internal_double_buffer_slots() >= 2u;
 }
 
@@ -897,6 +897,7 @@ TV_FOG_API void tv_fog_prep_destroy(tv_fog_prep_t* handle) {
             static_cast<int32_t>(TV_FOG_OK));
     } catch (...) {
         // Never allow C++ exceptions to cross the C11 ABI boundary.
+        return;
     }
 }
 
@@ -1113,6 +1114,7 @@ TV_FOG_API void tv_fog_prep_release_buffer(
         }
     } catch (...) {
         // Never allow exceptions across C11 ABI.
+        return;
     }
 }
 

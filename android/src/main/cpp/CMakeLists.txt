@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(TraVerseMapFogGLAdapter
-    VERSION 0.2.1
+    VERSION 1.0.0
     DESCRIPTION "Isolated Android OpenGL ES CustomLayerHost adapter (NDK r28, c++_static, 16 KB)"
     LANGUAGES CXX
 )
@@ -28,19 +28,30 @@ set_target_properties(traverse_mapfog_gl PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
     target_compile_options(traverse_mapfog_gl PRIVATE
         -fvisibility=hidden
         -fvisibility-inlines-hidden
         -Wall
         -Wextra
         -Wpedantic
-        -ffunction-sections
-        -fdata-sections
     )
+    if(NOT APPLE)
+        target_compile_options(traverse_mapfog_gl PRIVATE
+            -ffunction-sections
+            -fdata-sections
+        )
+    endif()
+    if(TV_FOG_ENABLE_ASAN)
+        target_compile_options(traverse_mapfog_gl PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(traverse_mapfog_gl PRIVATE -fsanitize=address,undefined)
+    elseif(TV_FOG_ENABLE_TSAN)
+        target_compile_options(traverse_mapfog_gl PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+        target_link_options(traverse_mapfog_gl PRIVATE -fsanitize=thread)
+    endif()
 endif()
 
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT TV_FOG_ENABLE_ASAN AND NOT TV_FOG_ENABLE_TSAN)
     set(GL_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/fog_gl_exports.map")
     target_link_options(traverse_mapfog_gl PRIVATE
         "-Wl,--version-script=${GL_EXPORTS}"
@@ -70,6 +81,15 @@ else()
         )
         target_link_libraries(mapfog_gl_adapter_test PRIVATE traverse_mapfog_gl)
         target_compile_features(mapfog_gl_adapter_test PRIVATE cxx_std_20)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
+            if(TV_FOG_ENABLE_ASAN)
+                target_compile_options(mapfog_gl_adapter_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+                target_link_options(mapfog_gl_adapter_test PRIVATE -fsanitize=address,undefined)
+            elseif(TV_FOG_ENABLE_TSAN)
+                target_compile_options(mapfog_gl_adapter_test PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+                target_link_options(mapfog_gl_adapter_test PRIVATE -fsanitize=thread)
+            endif()
+        endif()
         add_test(NAME mapfog_gl_adapter_test COMMAND mapfog_gl_adapter_test)
     endif()
 endif()
